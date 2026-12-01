@@ -89,16 +89,9 @@
 </div>
 
 <script>
-// ============ الإعدادات ============
 const CONFIG = {
-  ATR_MIN: 1.0,          // الحد الأدنى لـ ATR
-  RSI_BUY: 40,           // RSI أقل من هذا للشراء
-  RSI_SELL: 60,          // RSI أكبر من هذا للبيع
-  STOCH_BUY: 50,         // Stoch %K أقل من هذا للشراء
-  STOCH_SELL: 50,        // Stoch %K أكبر من هذا للبيع
-  COOLDOWN_MIN: 5,       // قفل الإشارة بالدقائق
-  UPDATE_SEC: 10,        // تحديث كل كم ثانية (زودناها لتخفيف الضغط)
-  SOUND_REPEAT_SEC: 30   // تكرار الصوت كل كم ثانية
+  ATR_MIN: 1.0, RSI_BUY: 40, RSI_SELL: 60, STOCH_BUY: 50, STOCH_SELL: 50,
+  COOLDOWN_MIN: 5, UPDATE_SEC: 10, SOUND_REPEAT_SEC: 30
 };
 
 let soundEnabled = false;
@@ -107,30 +100,22 @@ let lastSignalTime = 0;
 let soundInterval = null;
 let currentSignal = 'wait';
 let signalHistory = [];
-let workingProxy = null; // لحفظ البروكسي الذي نجح
+let workingProxy = null;
 
-// ============ الأصوات ============
 const audioCtx = window.AudioContext || window.webkitAudioContext;
 let ctx = null;
 
 function beep(freq, duration) {
   if (!ctx) return;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
+  const osc = ctx.createOscillator(); const gain = ctx.createGain();
   osc.connect(gain); gain.connect(ctx.destination);
-  osc.frequency.value = freq;
-  osc.type = 'sine';
+  osc.frequency.value = freq; osc.type = 'sine';
   gain.gain.setValueAtTime(0.3, ctx.currentTime);
   gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
   osc.start(); osc.stop(ctx.currentTime + duration);
 }
-
-function playBuySound() {
-  beep(880, 0.15); setTimeout(()=>beep(1100, 0.2), 180); setTimeout(()=>beep(1320, 0.25), 380);
-}
-function playSellSound() {
-  beep(600, 0.15); setTimeout(()=>beep(450, 0.2), 180); setTimeout(()=>beep(300, 0.25), 380);
-}
+function playBuySound() { beep(880, 0.15); setTimeout(()=>beep(1100, 0.2), 180); setTimeout(()=>beep(1320, 0.25), 380); }
+function playSellSound() { beep(600, 0.15); setTimeout(()=>beep(450, 0.2), 180); setTimeout(()=>beep(300, 0.25), 380); }
 
 function enableSound() {
   if (!ctx) ctx = new audioCtx();
@@ -140,7 +125,6 @@ function enableSound() {
   document.getElementById('soundStatus').style.color = '#3fb950';
   beep(880, 0.1);
 }
-
 function stopSound() {
   soundEnabled = false;
   if (soundInterval) { clearInterval(soundInterval); soundInterval = null; }
@@ -148,60 +132,61 @@ function stopSound() {
   document.getElementById('soundStatus').style.color = '#f85149';
 }
 
-// ============ جلب البيانات مع نظام البروكسي الذكي ============
+// البروكسيات الجديدة (الأسرع)
 const CORS_PROXIES = [
-  'https://api.codetabs.com/v1/proxy?quest=',
-  'https://corsproxy.io/?url=',
   'https://api.allorigins.win/raw?url=',
-  'https://thingproxy.freeboard.io/fetch/'
+  'https://corsproxy.io/?url=',
+  'https://cors-anywhere.herokuapp.com/'
 ];
+
+// دالة جلب مع مؤقت زمني (Timeout) حتى لا يعلق
+async function fetchWithTimeout(url, timeout = 4000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    clearTimeout(id);
+    return response;
+  } catch (error) {
+    clearTimeout(id);
+    throw error;
+  }
+}
 
 async function fetchYahoo(symbol, interval, range) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=${interval}&range=${range}`;
-  
-  // إذا كان لدينا بروكسي ناجح، جربه أولاً
   let proxiesToTry = workingProxy ? [workingProxy, ...CORS_PROXIES.filter(p => p !== workingProxy)] : CORS_PROXIES;
   
   for (const proxy of proxiesToTry) {
     try {
-      // بناء الرابط حسب نوع البروكسي
-      let finalUrl = proxy.endsWith('=') ? proxy + encodeURIComponent(url) : proxy + url;
-      
-      const res = await fetch(finalUrl);
+      let finalUrl = proxy + encodeURIComponent(url);
+      const res = await fetchWithTimeout(finalUrl, 4000); // 4 ثواني كحد أقصى
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      
       const data = await res.json();
       if (data.chart && data.chart.result && data.chart.result[0]) {
-        workingProxy = proxy; // حفظ البروكسي الناجح
-        document.getElementById('debugMsg').textContent = ''; // مسح رسائل الخطأ
+        workingProxy = proxy;
+        document.getElementById('debugMsg').textContent = '';
         return data.chart.result[0];
       }
     } catch(e) {
-      console.log('فشل البروكسي:', proxy, e.message);
-      document.getElementById('debugMsg').textContent = 'محاولة اتصال... (قد يستغرق أول مرة 10 ثوان)';
+      console.log('فشل:', proxy, e.message);
+      document.getElementById('debugMsg').textContent = 'جرب بروكسي آخر...';
     }
   }
-  throw new Error('جميع البروكسيات فشلت - قد تكون الشبكة تحجب الاتصال');
+  throw new Error('تعذر الاتصال بجميع البروكسيات. جرب تغيير الشبكة أو VPN.');
 }
 
-// ============ المؤشرات ============
 function calcRSI(closes, period=14) {
   if (closes.length < period+1) return null;
   let gains=0, losses=0;
-  for (let i=1; i<=period; i++) {
-    const diff = closes[i]-closes[i-1];
-    if (diff>0) gains+=diff; else losses-=diff;
-  }
+  for (let i=1; i<=period; i++) { const diff=closes[i]-closes[i-1]; if(diff>0)gains+=diff; else losses-=diff; }
   let avgGain=gains/period, avgLoss=losses/period;
   for (let i=period+1; i<closes.length; i++) {
-    const diff = closes[i]-closes[i-1];
-    const gain = diff>0?diff:0, loss = diff<0?-diff:0;
-    avgGain = (avgGain*(period-1)+gain)/period;
-    avgLoss = (avgLoss*(period-1)+loss)/period;
+    const diff=closes[i]-closes[i-1]; const gain=diff>0?diff:0, loss=diff<0?-diff:0;
+    avgGain=(avgGain*(period-1)+gain)/period; avgLoss=(avgLoss*(period-1)+loss)/period;
   }
   if (avgLoss===0) return 100;
-  const rs = avgGain/avgLoss;
-  return 100 - (100/(1+rs));
+  return 100 - (100/(1+(avgGain/avgLoss)));
 }
 
 function calcStoch(highs, lows, closes, period=14, smoothK=3) {
@@ -210,22 +195,17 @@ function calcStoch(highs, lows, closes, period=14, smoothK=3) {
   for (let i=period-1; i<closes.length; i++) {
     let hh=-Infinity, ll=Infinity;
     for (let j=i-period+1; j<=i; j++) { if(highs[j]>hh)hh=highs[j]; if(lows[j]<ll)ll=lows[j]; }
-    const k = hh===ll?50:((closes[i]-ll)/(hh-ll))*100;
-    kValues.push(k);
+    const k = hh===ll?50:((closes[i]-ll)/(hh-ll))*100; kValues.push(k);
   }
-  const recent = kValues.slice(-smoothK);
-  return recent.reduce((a,b)=>a+b,0)/smoothK;
+  return kValues.slice(-smoothK).reduce((a,b)=>a+b,0)/smoothK;
 }
 
 function calcATR(highs, lows, closes, period=14) {
   if (closes.length < period+1) return null;
   const trs = [];
-  for (let i=1; i<closes.length; i++) {
-    const tr = Math.max(highs[i]-lows[i], Math.abs(highs[i]-closes[i-1]), Math.abs(lows[i]-closes[i-1]));
-    trs.push(tr);
-  }
+  for (let i=1; i<closes.length; i++) trs.push(Math.max(highs[i]-lows[i], Math.abs(highs[i]-closes[i-1]), Math.abs(lows[i]-closes[i-1])));
   let atr = trs.slice(0,period).reduce((a,b)=>a+b,0)/period;
-  for (let i=period; i<trs.length; i++) atr = (atr*(period-1)+trs[i])/period;
+  for (let i=period; i<trs.length; i++) atr=(atr*(period-1)+trs[i])/period;
   return atr;
 }
 
@@ -233,26 +213,21 @@ function calcEMA(closes, period) {
   if (closes.length < period) return null;
   const k = 2/(period+1);
   let ema = closes.slice(0,period).reduce((a,b)=>a+b,0)/period;
-  for (let i=period; i<closes.length; i++) ema = closes[i]*k + ema*(1-k);
+  for (let i=period; i<closes.length; i++) ema=closes[i]*k+ema*(1-k);
   return ema;
 }
 
-// ============ فلتر الجلسات ============
 function getSession() {
   const h = new Date().getUTCHours();
-  const isLondon = h>=7 && h<16;
-  const isNY = h>=12 && h<21;
-  if (isLondon && isNY) return {name:'لندن + نيويورك 🔥', active:true};
-  if (isLondon) return {name:'لندن ⚡', active:true};
-  if (isNY) return {name:'نيويورك ⚡', active:true};
+  if (h>=12 && h<16) return {name:'لندن + نيويورك 🔥', active:true};
+  if (h>=7 && h<16) return {name:'لندن ⚡', active:true};
+  if (h>=12 && h<21) return {name:'نيويورك ⚡', active:true};
   return {name:'آسيا 😴', active:false};
 }
 
-// ============ دالة التحديث الرئيسية ============
 async function update() {
   try {
     const data = await fetchYahoo('XAUUSD=X', '5m', '1d');
-    
     const meta = data.meta;
     const price = meta.regularMarketPrice;
     const prevClose = meta.chartPreviousClose || meta.previousClose;
@@ -267,16 +242,11 @@ async function update() {
     document.getElementById('lastUpdate').style.color = '#8b949e';
 
     const q = data.indicators.quote[0];
-    const closes = q.close.filter(c=>c!==null);
-    const highs = q.high.filter(c=>c!==null);
-    const lows = q.low.filter(c=>c!==null);
+    const closes = q.close.filter(c=>c!==null), highs = q.high.filter(c=>c!==null), lows = q.low.filter(c=>c!==null);
 
     if (closes.length > 30) {
-      const rsi = calcRSI(closes, 14);
-      const stoch = calcStoch(highs, lows, closes, 14, 3);
-      const atr = calcATR(highs, lows, closes, 14);
-      const ema50 = calcEMA(closes, 50);
-      const ema200 = calcEMA(closes, 200);
+      const rsi = calcRSI(closes), stoch = calcStoch(highs, lows, closes), atr = calcATR(highs, lows, closes);
+      const ema50 = calcEMA(closes, 50), ema200 = calcEMA(closes, 200);
 
       document.getElementById('rsi').textContent = rsi!==null?rsi.toFixed(1):'--';
       document.getElementById('stochK').textContent = stoch!==null?stoch.toFixed(1):'--';
@@ -293,15 +263,14 @@ async function update() {
       const session = getSession();
       document.getElementById('sessionInfo').textContent = '🕐 جلسة: ' + session.name + (session.active?' — تداول نشط':' — سوق هادئ');
 
-      const buyConditions = [
+      const bConds = [
         { ok: rsi!==null && rsi < CONFIG.RSI_BUY, txt: `RSI < ${CONFIG.RSI_BUY}`, val: rsi?.toFixed(1)||'--' },
         { ok: stoch!==null && stoch < CONFIG.STOCH_BUY, txt: `Stoch < ${CONFIG.STOCH_BUY}`, val: stoch?.toFixed(1)||'--' },
         { ok: trendUp, txt: 'الاتجاه صاعد', val: trendUp?'✅':'❌' },
         { ok: atr!==null && atr > CONFIG.ATR_MIN, txt: `ATR > ${CONFIG.ATR_MIN}`, val: atr?.toFixed(2)||'--' },
         { ok: session.active, txt: 'جلسة نشطة', val: session.active?'✅':'❌' }
       ];
-
-      const sellConditions = [
+      const sConds = [
         { ok: rsi!==null && rsi > CONFIG.RSI_SELL, txt: `RSI > ${CONFIG.RSI_SELL}`, val: rsi?.toFixed(1)||'--' },
         { ok: stoch!==null && stoch > CONFIG.STOCH_SELL, txt: `Stoch > ${CONFIG.STOCH_SELL}`, val: stoch?.toFixed(1)||'--' },
         { ok: trendDown, txt: 'الاتجاه هابط', val: trendDown?'✅':'❌' },
@@ -309,50 +278,37 @@ async function update() {
         { ok: session.active, txt: 'جلسة نشطة', val: session.active?'✅':'❌' }
       ];
 
-      const buyScore = buyConditions.filter(c=>c.ok).length;
-      const sellScore = sellConditions.filter(c=>c.ok).length;
+      const bScore = bConds.filter(c=>c.ok).length;
+      const sScore = sConds.filter(c=>c.ok).length;
 
       let signal = 'wait';
-      if (buyScore >= 4) signal = 'buy';
-      else if (sellScore >= 4) signal = 'sell';
+      if (bScore >= 4) signal = 'buy'; else if (sScore >= 4) signal = 'sell';
 
       if (atr!==null) {
         document.getElementById('sl').textContent = (1.5*atr).toFixed(2) + '$';
         document.getElementById('tp').textContent = (2*atr).toFixed(2) + '$';
       }
 
-      const activeConds = (signal==='buy' || (signal==='wait' && buyScore>sellScore)) ? buyConditions : sellConditions;
-      document.getElementById('conditions').innerHTML = activeConds.map(c => 
-        `<div class="cond ${c.ok?'cond-ok':'cond-no'}"><span>${c.txt}</span><span>${c.val}</span></div>`
-      ).join('');
+      const activeConds = (signal==='buy' || (signal==='wait' && bScore>sScore)) ? bConds : sConds;
+      document.getElementById('conditions').innerHTML = activeConds.map(c => `<div class="cond ${c.ok?'cond-ok':'cond-no'}"><span>${c.txt}</span><span>${c.val}</span></div>`).join('');
 
-      // إدارة الإشارات
       const now = Date.now();
-      const cooldownMs = CONFIG.COOLDOWN_MIN * 60 * 1000;
-
       if (signal !== 'wait') {
-        const isNew = (signal !== lastSignalType) || (now - lastSignalTime > cooldownMs);
+        const isNew = (signal !== lastSignalType) || (now - lastSignalTime > CONFIG.COOLDOWN_MIN*60*1000);
         if (isNew) {
-          lastSignalType = signal;
-          lastSignalTime = now;
-          currentSignal = signal;
-          addToLog(signal, price, signal==='buy'?buyScore:sellScore);
+          lastSignalType = signal; lastSignalTime = now; currentSignal = signal;
+          addToLog(signal, price, signal==='buy'?bScore:sScore);
           triggerSound(signal);
         }
-      } else {
-        currentSignal = 'wait';
-      }
+      } else { currentSignal = 'wait'; }
 
-      const box = document.getElementById('signalBox');
-      const txt = document.getElementById('signalText');
-      const str = document.getElementById('signalStrength');
+      const box = document.getElementById('signalBox'), txt = document.getElementById('signalText'), str = document.getElementById('signalStrength');
       box.className = 'signal-box ' + (currentSignal==='buy'?'signal-buy':currentSignal==='sell'?'signal-sell':'signal-wait');
-      if (currentSignal==='buy') { txt.textContent='🟢 إشارة شراء'; str.textContent=`قوة: ${buyScore}/5`; }
-      else if (currentSignal==='sell') { txt.textContent='🔴 إشارة بيع'; str.textContent=`قوة: ${sellScore}/5`; }
+      if (currentSignal==='buy') { txt.textContent='🟢 إشارة شراء'; str.textContent=`قوة: ${bScore}/5`; }
+      else if (currentSignal==='sell') { txt.textContent='🔴 إشارة بيع'; str.textContent=`قوة: ${sScore}/5`; }
       else { txt.textContent='⏳ انتظار'; str.textContent='الشروط لم تتحقق بعد'; }
     }
   } catch(e) {
-    console.error(e);
     document.getElementById('lastUpdate').textContent = '⚠️ فشل الاتصال';
     document.getElementById('lastUpdate').style.color = '#f85149';
     document.getElementById('debugMsg').textContent = e.message;
@@ -373,16 +329,13 @@ function triggerSound(signal) {
 function addToLog(signal, price, score) {
   signalHistory.unshift({signal, price, score, time: new Date().toLocaleTimeString('ar')});
   if (signalHistory.length > 10) signalHistory.pop();
-  const html = signalHistory.map(h => 
+  document.getElementById('log').innerHTML = signalHistory.map(h => 
     `<div class="log-item"><span class="${h.signal==='buy'?'up':'down'}">${h.signal==='buy'?'🟢 شراء':'🔴 بيع'}</span> — $${h.price.toFixed(2)} — قوة ${h.score}/5 — ${h.time}</div>`
-  ).join('');
-  document.getElementById('log').innerHTML = html || '<div class="log-item">لا إشارات بعد...</div>';
+  ).join('') || '<div class="log-item">لا إشارات بعد...</div>';
 }
 
-// بدء التشغيل
 update();
 setInterval(update, CONFIG.UPDATE_SEC * 1000);
 </script>
-
 </body>
 </html>
