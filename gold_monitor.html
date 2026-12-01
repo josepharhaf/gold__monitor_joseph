@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>مراقب الذهب XAU/USD</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+  body { background: #0d1117; color: #e6edf3; padding: 12px; min-height: 100vh; }
+  .header { text-align: center; margin-bottom: 15px; }
+  .header h1 { font-size: 20px; color: #f0b90b; }
+  .header p { font-size: 12px; color: #8b949e; margin-top: 4px; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 15px; margin-bottom: 12px; }
+  .price-card { text-align: center; background: linear-gradient(135deg, #161b22, #1c2128); }
+  .price { font-size: 38px; font-weight: bold; color: #f0b90b; }
+  .change { font-size: 16px; margin-top: 5px; }
+  .up { color: #3fb950; } .down { color: #f85149; }
+  .time { font-size: 11px; color: #8b949e; margin-top: 8px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .indicator { background: #0d1117; border-radius: 8px; padding: 10px; text-align: center; }
+  .indicator .label { font-size: 11px; color: #8b949e; }
+  .indicator .value { font-size: 20px; font-weight: bold; margin-top: 4px; }
+  .signal-box { text-align: center; padding: 20px; border-radius: 10px; font-size: 24px; font-weight: bold; margin-bottom: 12px; }
+  .signal-buy { background: rgba(63,185,80,0.15); border: 2px solid #3fb950; color: #3fb950; }
+  .signal-sell { background: rgba(248,81,73,0.15); border: 2px solid #f85149; color: #f85149; }
+  .signal-wait { background: rgba(139,148,158,0.1); border: 2px solid #8b949e; color: #8b949e; }
+  .signal-strength { font-size: 13px; margin-top: 8px; font-weight: normal; }
+  .conditions { margin-top: 10px; font-size: 12px; text-align: right; }
+  .cond { padding: 4px 8px; margin: 3px 0; border-radius: 4px; display: flex; justify-content: space-between; }
+  .cond-ok { background: rgba(63,185,80,0.1); color: #3fb950; }
+  .cond-no { background: rgba(248,81,73,0.1); color: #f85149; }
+  .sl-tp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .sl-tp div { background: #0d1117; padding: 10px; border-radius: 8px; text-align: center; font-size: 13px; }
+  .sl { color: #f85149; } .tp { color: #3fb950; }
+  .btn { background: #f0b90b; color: #0d1117; border: none; padding: 10px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 14px; margin: 5px; }
+  .btn:active { opacity: 0.7; }
+  .btn-stop { background: #f85149; color: white; }
+  .status { font-size: 11px; color: #8b949e; text-align: center; margin-top: 8px; }
+  .log { max-height: 150px; overflow-y: auto; font-size: 11px; }
+  .log-item { padding: 6px; border-bottom: 1px solid #30363d; }
+  .flash { animation: flash 0.5s 3; }
+  @keyframes flash { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+  .session { font-size: 12px; text-align: center; padding: 6px; border-radius: 6px; background: #0d1117; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🥇 مراقب الذهب XAU/USD</h1>
+  <p>تحليل تقني — M5 | تحديث كل 5 ثوانٍ</p>
+</div>
+
+<div class="session" id="sessionInfo">🕐 جاري تحديد الجلسة...</div>
+
+<div class="card price-card">
+  <div class="price" id="price">--</div>
+  <div class="change" id="change">--</div>
+  <div class="time" id="lastUpdate">جاري الاتصال...</div>
+</div>
+
+<div class="signal-box signal-wait" id="signalBox">
+  <div id="signalText">⏳ انتظار</div>
+  <div class="signal-strength" id="signalStrength"></div>
+  <div class="conditions" id="conditions"></div>
+</div>
+
+<div class="card">
+  <div class="grid">
+    <div class="indicator"><div class="label">RSI (14)</div><div class="value" id="rsi">--</div></div>
+    <div class="indicator"><div class="label">Stoch %K</div><div class="value" id="stochK">--</div></div>
+    <div class="indicator"><div class="label">ATR (14)</div><div class="value" id="atr">--</div></div>
+    <div class="indicator"><div class="label">الاتجاه</div><div class="value" id="trend">--</div></div>
+  </div>
+  <div class="sl-tp">
+    <div class="sl">SL: <span id="sl">--</span></div>
+    <div class="tp">TP: <span id="tp">--</span></div>
+  </div>
+</div>
+
+<div class="card" style="text-align:center;">
+  <button class="btn" onclick="enableSound()">🔊 تفعيل الصوت</button>
+  <button class="btn btn-stop" onclick="stopSound()">🔇 إيقاف الصوت</button>
+  <div class="status" id="soundStatus">الصوت غير مفعّل — اضغط "تفعيل الصوت"</div>
+</div>
+
+<div class="card">
+  <div class="label" style="font-size:13px; margin-bottom:8px; color:#f0b90b;">📋 سجل الإشارات (آخر 10)</div>
+  <div class="log" id="log"><div class="log-item">لا إشارات بعد...</div></div>
+</div>
+
+<script>
+// ============ الإعدادات (قابلة للتعديل) ============
+const CONFIG = {
+  ATR_MIN: 1.0,          // الحد الأدنى لـ ATR
+  RSI_BUY: 40,           // RSI أقل من هذا للشراء
+  RSI_SELL: 60,          // RSI أكبر من هذا للبيع
+  STOCH_BUY: 50,         // Stoch %K أقل من هذا للشراء
+  STOCH_SELL: 50,        // Stoch %K أكبر من هذا للبيع
+  COOLDOWN_MIN: 5,       // قفل الإشارة بالدقائق
+  UPDATE_SEC: 5,         // تحديث كل كم ثانية
+  SOUND_REPEAT_SEC: 30   // تكرار الصوت كل كم ثانية
+};
+
+// ============ المتغيرات ============
+let soundEnabled = false;
+let lastSignalType = null;
+let lastSignalTime = 0;
+let soundInterval = null;
+let currentSignal = 'wait';
+let signalHistory = [];
+let candlesM5 = [];
+
+// ============ الأصوات ============
+const audioCtx = window.AudioContext || window.webkitAudioContext;
+let ctx = null;
+
+function beep(freq, duration) {
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.frequency.value = freq;
+  osc.type = 'sine';
+  gain.gain.setValueAtTime(0.3, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
+  osc.start(); osc.stop(ctx.currentTime + duration);
+}
+
+function playBuySound() {
+  beep(880, 0.15); setTimeout(()=>beep(1100, 0.2), 180); setTimeout(()=>beep(1320, 0.25), 380);
+}
+function playSellSound() {
+  beep(600, 0.15); setTimeout(()=>beep(450, 0.2), 180); setTimeout(()=>beep(300, 0.25), 380);
+}
+
+function enableSound() {
+  if (!ctx) ctx = new audioCtx();
+  if (ctx.state === 'suspended') ctx.resume();
+  soundEnabled = true;
+  document.getElementById('soundStatus').textContent = '✅ الصوت مفعّل';
+  document.getElementById('soundStatus').style.color = '#3fb950';
+  beep(880, 0.1);
+}
+
+function stopSound() {
+  soundEnabled = false;
+  if (soundInterval) { clearInterval(soundInterval); soundInterval = null; }
+  document.getElementById('soundStatus').textContent = '🔇 الصوت موقوف';
+  document.getElementById('soundStatus').style.color = '#f85149';
+}
+
+// ============ جلب البيانات من Yahoo Finance ============
+const CORS_PROXIES = [
+  'https://corsproxy.io/?',
+  'https://api.allorigins.win/raw?url='
+];
+
+async function fetchYahoo(symbol, interval, range) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=${interval}&range=${range}`;
+  for (const proxy of CORS_PROXIES) {
+    try {
+      const res = await fetch(proxy + encodeURIComponent(url));
+      if (res.ok) {
+        const data = await res.json();
+        if (data.chart && data.chart.result) return data.chart.result[0];
+      }
+    } catch(e) { console.log('proxy fail:', proxy); }
+  }
+  return null;
+}
+
+// ============ حساب المؤشرات ============
+function calcRSI(closes, period=14) {
+  if (closes.length < period+1) return null;
+  let gains=0, losses=0;
+  for (let i=1; i<=period; i++) {
+    const diff = closes[i]-closes[i-1];
+    if (diff>0) gains+=diff; else losses-=diff;
+  }
+  let avgGain=gains/period, avgLoss=losses/period;
+  for (let i=period+1; i<closes.length; i++) {
+    const diff = closes[i]-closes[i-1];
+    const gain = diff>0?diff:0, loss = diff<0?-diff:0;
+    avgGain = (avgGain*(period-1)+gain)/period;
+    avgLoss = (avgLoss*(period-1)+loss)/period;
+  }
+  if (avgLoss===0) return 100;
+  const rs = avgGain/avgLoss;
+  return 100 - (100/(1+rs));
+}
+
+function calcStoch(highs, lows, closes, period=14, smoothK=3) {
+  if (closes.length < period+smoothK) return null;
+  const kValues = [];
+  for (let i=period-1; i<closes.length; i++) {
+    let hh=-Infinity, ll=Infinity;
+    for (let j=i-period+1; j<=i; j++) { if(highs[j]>hh)hh=highs[j]; if(lows[j]<ll)ll=lows[j]; }
+    const k = hh===ll?50:((closes[i]-ll)/(hh-ll))*100;
+    kValues.push(k);
+  }
+  const recent = kValues.slice(-smoothK);
+  return recent.reduce((a,b)=>a+b,0)/recent.length;
+}
+
+function calcATR(highs, lows, closes, period=14) {
+  if (closes.length < period+1) return null;
+  const trs = [];
+  for (let i=1; i<closes.length; i++) {
+    const tr = Math.max(highs[i]-lows[i], Math.abs(highs[i]-closes[i-1]), Math.abs(lows[i]-closes[i-1]));
+    trs.push(tr);
+  }
+  let atr = trs.slice(0,period).reduce((a,b)=>a+b,0)/period;
+  for (let i=period; i<trs.length; i++) atr = (atr*(period-1)+trs[i])/period;
+  return atr;
+}
+
+function calcEMA(closes, period) {
+  if (closes.length < period) return null;
+  const k = 2/(period+1);
+  let ema = closes.slice(0,period).reduce((a,b)=>a+b,0)/period;
+  for (let i=period; i<closes.length; i++) ema = closes[i]*k + ema*(1-k);
+  return ema;
+}
+
+// ============ فلتر الجلسات ============
+function getSession() {
+  const h = new Date().getUTCHours();
+  // لندن: 7-16 UTC | نيويورك: 12-21 UTC
+  const isLondon = h>=7 && h<16;
+  const isNY = h>=12 && h<21;
+  if (isLondon && isNY) return {name:'لندن + نيويورك 🔥', active:true, score:3};
+  if (isLondon) return {name:'لندن ⚡', active:true, score:2};
+  if (isNY) return {name:'نيويورك ⚡', active:true, score:2};
+  return {name:'آسيا 😴', active:false, score:0};
+}
+
+// ============ التحديث الرئيسي ============
+async function update() {
+  try {
+    // سعر لحظي
+    const priceData = await fetchYahoo('XAUUSD=X', '1m', '1d');
+    if (!priceData) { document.getElementById('lastUpdate').textContent = '⚠️ فشل الاتصال'; return; }
+    const meta = priceData.meta;
+    const price = meta.regularMarketPrice;
+    const prevClose = meta.chartPreviousClose || meta.previousClose;
+    const change = price - prevClose;
+    const changePct = (change/prevClose)*100;
+
+    document.getElementById('price').textContent = '$' + price.toFixed(2);
+    const chgEl = document.getElementById('change');
+    chgEl.textContent = (change>=0?'+':'') + change.toFixed(2) + ' (' + (change>=0?'+':'') + changePct.toFixed(2) + '%)';
+    chgEl.className = 'change ' + (change>=0?'up':'down');
+    document.getElementById('lastUpdate').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar');
+
+    // شموع M5
+    const m5 = await fetchYahoo('XAUUSD=X', '5m', '1d');
+    if (m5 && m5.indicators && m5.indicators.quote && m5.indicators.quote[0]) {
+      const q = m5.indicators.quote[0];
+      const closes = q.close.filter(c=>c!==null);
+      const highs = q.high.filter(c=>c!==null);
+      const lows = q.low.filter(c=>c!==null);
+
+      if (closes.length > 30) {
+        const rsi = calcRSI(closes, 14);
+        const stoch = calcStoch(highs, lows, closes, 14, 3);
+        const atr = calcATR(highs, lows, closes, 14);
+        const ema50 = calcEMA(closes, 50);
+        const ema200 = calcEMA(closes, 200);
+
+        document.getElementById('rsi').textContent = rsi!==null?rsi.toFixed(1):'--';
+        document.getElementById('stochK').textContent = stoch!==null?stoch.toFixed(1):'--';
+        document.getElementById('atr').textContent = atr!==null?atr.toFixed(2):'--';
+
+        let trendText = '--', trendUp = false, trendDown = false;
+        if (ema50!==null && ema200!==null) {
+          if (ema50 > ema200 && price > ema200) { trendText='صاعد ↑'; trendUp=true; }
+          else if (ema50 < ema200 && price < ema200) { trendText='هابط ↓'; trendDown=true; }
+          else trendText='عرضي ↔';
+        }
+        document.getElementById('trend').textContent = trendText;
+
+        // ============ منطق الإشارة ============
+        const session = getSession();
+        document.getElementById('sessionInfo').textContent = '🕐 جلسة: ' + session.name + (session.active?' — تداول نشط':' — سوق هادئ');
+
+        const conditions = [];
+        let buyScore = 0, sellScore = 0;
+
+        // شراء
+        const b1 = rsi!==null && rsi < CONFIG.RSI_BUY;
+        const b2 = stoch!==null && stoch < CONFIG.STOCH_BUY;
+        const b3 = trendUp;
+        const b4 = atr!==null && atr > CONFIG.ATR_MIN;
+        const b5 = session.active;
+        if(b1)buyScore++; if(b2)buyScore++; if(b3)buyScore++; if(b4)buyScore++; if(b5)buyScore++;
+
+        // بيع
+        const s1 = rsi!==null && rsi > CONFIG.RSI_SELL;
+        const s2 = stoch!==null && stoch > CONFIG.STOCH_SELL;
+        const s3 = trendDown;
+        const s4 = atr!==null && atr > CONFIG.ATR_MIN;
+        const s5 = session.active;
+        if(s1)sellScore++; if(s2)sellScore++; if(s3)sellScore++; if(s4)sellScore++; if(s5)sellScore++;
+
+        let signal = 'wait';
+        if (buyScore >= 4) signal = 'buy';
+        else if (sellScore >= 4) signal = 'sell';
+
+        // SL/TP من ATR
+        if (atr!==null) {
+          document.getElementById('sl').textContent = (1.5*atr).toFixed(2) + '$';
+          document.getElementById('tp').textContent = (2*atr).toFixed(2) + '$';
+        }
+
+        // عرض الشروط
+        const condHtml = (signal==='buy'||buyScore>sellScore) ? `
+          <div class="cond ${b1?'cond-ok':'cond-no'}"><span>RSI < ${CONFIG.RSI_BUY}</span><span>${rsi?.toFixed(1)||'--'}</span></div>
+          <div class="cond ${b2?'cond-ok':'cond-no'}"><span>Stoch < ${CONFIG.STOCH_BUY}</span><span>${stoch?.toFixed(1)||'--'}</span></div>
+          <div class="cond ${b3?'cond-ok':'cond-no'}"><span>الاتجاه صاعد</span><span>${b3?'✅':'❌'}</span></div>
+          <div class="cond ${b4?'cond-ok':'cond-no'}"><span>ATR > ${CONFIG.ATR_MIN}</span><span>${atr?.toFixed(2)||'--'}</span></div>
+          <div class="cond ${b5?'cond-ok':'cond-no'}"><span>جلسة نشطة</span><span>${b5?'✅':'❌'}</span></div>
+        ` : `
+          <div class="cond ${s1?'cond-ok':'cond-no'}"><span>RSI > ${CONFIG.RSI_SELL}</span><span>${rsi?.toFixed(1)||'--'}</span></div>
+          <div class="cond ${s2?'cond-ok':'cond-no'}"><span>Stoch > ${CONFIG.STOCH_SELL}</span><span>${stoch?.toFixed(1)||'--'}</span></div>
+          <div class="cond ${s3?'cond-ok':'cond-no'}"><span>الاتجاه هابط</span><span>${s3?'✅':'❌'}</span></div>
+          <div class="cond ${s4?'cond-ok':'cond-no'}"><span>ATR > ${CONFIG.ATR_MIN}</span><span>${atr?.toFixed(2)||'--'}</span></div>
+          <div class="cond ${s5?'cond-ok':'cond-no'}"><span>جلسة نشطة</span><span>${s5?'✅':'❌'}</span></div>
+        `;
+        document.getElementById('conditions').innerHTML = condHtml;
+
+        // إدارة الإشارة والصوت
+        const now = Date.now();
+        const cooldownMs = CONFIG.COOLDOWN_MIN * 60 * 1000;
+
+        if (signal !== 'wait') {
+          const isNew = (signal !== lastSignalType) || (now - lastSignalTime > cooldownMs);
+          if (isNew) {
+            lastSignalType = signal;
+            lastSignalTime = now;
+            currentSignal = signal;
+            addToLog(signal, price, signal==='buy'?buyScore:sellScore);
+            triggerSound(signal);
+          }
+        } else {
+          currentSignal = 'wait';
+        }
+
+        // عرض الإشارة
+        const box = document.getElementById('signalBox');
+        const txt = document.getElementById('signalText');
+        const str = document.getElementById('signalStrength');
+        box.className = 'signal-box ' + (currentSignal==='buy'?'signal-buy':currentSignal==='sell'?'signal-sell':'signal-wait');
+        if (currentSignal==='buy') { txt.textContent='🟢 إشارة شراء'; str.textContent=`قوة: ${buyScore}/5`; }
+        else if (currentSignal==='sell') { txt.textContent='🔴 إشارة بيع'; str.textContent=`قوة: ${sellScore}/5`; }
+        else { txt.textContent='⏳ انتظار'; str.textContent='الشروط لم تتحقق بعد'; }
+      }
+    }
+  } catch(e) {
+    console.error(e);
+    document.getElementById('lastUpdate').textContent = '⚠️ خطأ: ' + e.message;
+  }
+}
+
+// ============ الصوت المتكرر ============
+function triggerSound(signal) {
+  if (!soundEnabled) return;
+  if (signal==='buy') playBuySound(); else playSellSound();
+  if (soundInterval) clearInterval(soundInterval);
+  soundInterval = setInterval(() => {
+    if (currentSignal==='buy') playBuySound();
+    else if (currentSignal==='sell') playSellSound();
+    else { clearInterval(soundInterval); soundInterval=null; }
+  }, CONFIG.SOUND_REPEAT_SEC * 1000);
+}
+
+// ============ السجل ============
+function addToLog(signal, price, score) {
+  signalHistory.unshift({signal, price, score, time: new Date().toLocaleTimeString('ar')});
+  if (signalHistory.length > 10) signalHistory.pop();
+  const html = signalHistory.map(h => 
+    `<div class="log-item"><span class="${h.signal==='buy'?'up':'down'}">${h.signal==='buy'?'🟢 شراء':'🔴 بيع'}</span> — $${h.price.toFixed(2)} — قوة ${h.score}/5 — ${h.time}</div>`
+  ).join('');
+  document.getElementById('log').innerHTML = html || '<div class="log-item">لا إشارات بعد...</div>';
+}
+
+// ============ بدء التشغيل ============
+update();
+setInterval(update, CONFIG.UPDATE_SEC * 1000);
+</script>
+
+</body>
+</html>
