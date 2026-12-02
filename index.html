@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Pro Radar v8 - رادار الذهب</title>
-<!-- استدعاء مكتبة TradingView -->
-<script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+<title>Pro Radar v9 - TradingView Engine</title>
+<!-- مكتبة الرسوم البيانية من TradingView -->
+<script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
 <style>
     :root {
         --bg-color: #05070A;
@@ -30,8 +30,10 @@
 
     .main-container { max-width: 800px; margin: 0 auto; }
     
-    /* حاوية الرسم البياني */
-    .tradingview-container { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 20px; overflow: hidden; height: 350px; margin-bottom: 15px; }
+    /* حاوية الرسم البياني المحلي (Lightweight Charts) */
+    .chart-container { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 20px; overflow: hidden; height: 350px; margin-bottom: 15px; position: relative; }
+    #tvchart { width: 100%; height: 100%; }
+    .chart-loader { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--text-muted); font-size: 12px; }
 
     .price-card { background: linear-gradient(145deg, #0E141B, #151D27); border: 1px solid var(--border-color); border-radius: 20px; padding: 15px; text-align: center; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; }
     .price { font-size: 28px; font-weight: 900; color: var(--text-main); }
@@ -68,18 +70,21 @@
 
 <div class="header">
     <div>
-        <h1>Pro Radar v8</h1>
-        <p>Live Chart + MTF Analysis</p>
+        <h1>Pro Radar v9</h1>
+        <p>TradingView Data Engine</p>
     </div>
     <button id="master-sound" class="btn-sound" onclick="enableSound()">🔔 تفعيل الصوت</button>
 </div>
 
 <div class="main-container">
     
-    <!-- 1. الرسم البياني اللحظي (من TradingView) -->
-    <div class="tradingview-container" id="tvchart"></div>
+    <!-- الرسم البياني المباشر (مدمج) -->
+    <div class="chart-container">
+        <div id="tvchart"></div>
+        <div class="chart-loader" id="chartLoader">جاري تحميل الشارت المباشر...</div>
+    </div>
 
-    <!-- 2. السعر الحالي -->
+    <!-- السعر الحالي -->
     <div class="price-card">
         <div>
             <div style="font-size: 12px; color: var(--text-muted); text-align: right;">الذهب XAU/USD</div>
@@ -88,25 +93,25 @@
         <div class="change" id="change">--</div>
     </div>
 
-    <!-- 3. الإشارة العامة -->
+    <!-- الإشارة العامة -->
     <div class="signal-card" id="signalBox">
         <div class="signal-title" id="signalTitle" style="color: var(--text-muted);">⏳ انتظار</div>
         <div class="signal-score" id="signalScore">نقاط التحليل: 0 / 30</div>
-        <div id="debugMsg" style="font-size: 10px; color: var(--sell-color); margin-top: 5px;"></div>
+        <div id="debugMsg" style="font-size: 10px; color: var(--text-muted); margin-top: 5px;">متصل بـ TradingView...</div>
     </div>
 
-    <!-- 4. النقاط حسب الفريم -->
+    <!-- النقاط حسب الفريم -->
     <div class="grid-mtf">
         <div class="tf-box"><div class="tf-title">1 دقيقة</div><div class="tf-score" id="scoreM1">0/10</div></div>
         <div class="tf-box"><div class="tf-title">5 دقائق</div><div class="tf-score" id="scoreM5">0/10</div></div>
         <div class="tf-box"><div class="tf-title">15 دقيقة</div><div class="tf-score" id="scoreM15">0/10</div></div>
     </div>
 
-    <!-- 5. تفاصيل المؤشرات (فريم 5 دقائق) -->
+    <!-- تفاصيل المؤشرات (فريم 5 دقائق) -->
     <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px; font-weight: bold;">تفاصيل مؤشرات فريم 5 دقائق:</div>
     <div class="indicators-grid" id="indicatorDetails"></div>
 
-    <!-- 6. سجل الإشارات -->
+    <!-- سجل الإشارات -->
     <div class="log-card">
         <div class="log-title">📋 سجل الإشارات القوية</div>
         <div id="logList"><div style="font-size:12px; color:#64748B;">لا إشارات بعد...</div></div>
@@ -115,13 +120,12 @@
 </div>
 
 <script>
-// ⚠️ مفتاح API (يمكنك تغييره لاحقاً)
-const API_KEY = '2e5edf691e1445b1b71e3179fabe8ca9'; 
-
 const CONFIG = {
-    UPDATE_SEC: 60, // تحديث المؤشرات كل 60 ثانية (لأننا لا نحتاج إرهاق السيرفر)
+    UPDATE_SEC: 10, // الآن يمكننا التحديث كل 10 ثوانٍ لأننا لا نستخدم API له حدود!
     COOLDOWN_MIN: 5,
-    SOUND_REPEAT_SEC: 30
+    SOUND_REPEAT_SEC: 30,
+    BUY_SCORE: 19, // تم تخفيض العتبة لتعطيك إشارات أسرع
+    SELL_SCORE: 11
 };
 
 let soundEnabled = false;
@@ -131,52 +135,56 @@ let soundInterval = null;
 let currentSignal = 'wait';
 let signalHistory = [];
 let prevClosePrice = 0;
+let chart, candleSeries;
 
 const audioCtx = window.AudioContext || window.webkitAudioContext;
 let ctx = null;
 
-// ================= إعداد TradingView =================
+// ================= 1. إعداد الشارت =================
 function initChart() {
-    new TradingView.widget({
-        "autosize": true,
-        "symbol": "OANDA:XAUUSD",
-        "interval": "5", // فريم 5 دقائق
-        "timezone": "Etc/UTC",
-        "theme": "dark",
-        "style": "1",
-        "locale": "ar",
-        "toolbar_bg": "#0E141B",
-        "enable_publishing": false,
-        "hide_side_toolbar": true,
-        "allow_symbol_change": false,
-        "container_id": "tvchart"
+    const chartElement = document.getElementById('tvchart');
+    chart = LightweightCharts.createChart(chartElement, {
+        width: chartElement.clientWidth,
+        height: chartElement.clientHeight,
+        layout: { backgroundColor: '#0E141B', textColor: '#94A3B8' },
+        grid: { vertLines: { color: '#1E293B' }, horzLines: { color: '#1E293B' } },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        timeScale: { timeVisible: true, secondsVisible: false },
+    });
+
+    candleSeries = chart.addCandlestickSeries({
+        upColor: '#10B981', downColor: '#EF4444', borderVisible: false, wickUpColor: '#10B981', wickDownColor: '#EF4444'
+    });
+
+    window.addEventListener('resize', () => {
+        chart.applyOptions({ width: chartElement.clientWidth, height: chartElement.clientHeight });
     });
 }
 
-// ================= الأصوات =================
-function beep(freq, duration) {
-    if (!ctx) return;
-    const osc = ctx.createOscillator(); const gain = ctx.createGain();
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.frequency.value = freq; osc.type = 'sine';
-    gain.gain.setValueAtTime(0.3, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
-    osc.start(); osc.stop(ctx.currentTime + duration);
-}
-function playBuySound() { beep(880, 0.15); setTimeout(()=>beep(1100, 0.2), 180); setTimeout(()=>beep(1320, 0.25), 380); }
-function playSellSound() { beep(600, 0.15); setTimeout(()=>beep(450, 0.2), 180); setTimeout(()=>beep(300, 0.25), 380); }
+// ================= 2. جلب البيانات من TradingView =================
+// نستخدم بروكسي لسحب بيانات TradingView مباشرة بدون قيود
+const PROXIES = [
+    'https://api.allorigins.win/raw?url=',
+    'https://corsproxy.io/?url='
+];
 
-function enableSound() {
-    if (!ctx) ctx = new audioCtx();
-    if (ctx.state === 'suspended') ctx.resume();
-    soundEnabled = true;
-    const btn = document.getElementById('master-sound');
-    btn.textContent = '✅ الصوت نشط';
-    btn.classList.add('active');
-    beep(880, 0.1);
+async function fetchTVData(interval) {
+    // interval: '1' (دقيقة), '5' (5 دقائق), '15' (15 دقيقة)
+    const url = `https://scanner.tradingview.com/symbol?symbol=OANDA%3AXAUUSD&fields=close,open,high,low,volume&resolution=${interval}&no_404=true`;
+    
+    for (const proxy of PROXIES) {
+        try {
+            const res = await fetch(proxy + encodeURIComponent(url));
+            if(res.ok) {
+                const data = await res.json();
+                if(data && data.Values) return data.Values;
+            }
+        } catch(e) { console.log('Proxy fail', proxy); }
+    }
+    throw new Error('فشل الاتصال ببيانات TradingView');
 }
 
-// ================= حساب المؤشرات =================
+// ================= 3. المؤشرات =================
 function calcRSI(closes, period=14) {
     if (closes.length < period+1) return null;
     let gains=0, losses=0;
@@ -190,15 +198,13 @@ function calcRSI(closes, period=14) {
     return 100 - (100/(1+(avgGain/avgLoss)));
 }
 
-function calcStoch(highs, lows, closes, period=14, smoothK=3) {
-    if (closes.length < period+smoothK) return null;
-    const kValues = [];
-    for (let i=period-1; i<closes.length; i++) {
-        let hh=-Infinity, ll=Infinity;
-        for (let j=i-period+1; j<=i; j++) { if(highs[j]>hh)hh=highs[j]; if(lows[j]<ll)ll=lows[j]; }
-        const k = hh===ll?50:((closes[i]-ll)/(hh-ll))*100; kValues.push(k);
+function calcStoch(highs, lows, closes, period=14) {
+    if (closes.length < period) return null;
+    let hh=-Infinity, ll=Infinity;
+    for (let i=closes.length-period; i<closes.length; i++) {
+        if(highs[i]>hh)hh=highs[i]; if(lows[i]<ll)ll=lows[i];
     }
-    return kValues.slice(-smoothK).reduce((a,b)=>a+b,0)/smoothK;
+    return hh===ll?50:((closes[closes.length-1]-ll)/(hh-ll))*100;
 }
 
 function calcEMA(closes, period) {
@@ -209,56 +215,65 @@ function calcEMA(closes, period) {
     return ema;
 }
 
-// ================= جلب البيانات والتحليل =================
-async function fetchAndAnalyze(timeframe) {
-    const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${timeframe}&outputsize=100&apikey=${API_KEY}`;
-    const res = await fetch(url);
-    const data = await res.json();
-
-    if (data.status === 'error' || !data.values) throw new Error(data.message || 'فشل جلب البيانات');
-
-    const candles = data.values.reverse();
-    const closes = candles.map(c => parseFloat(c.close));
-    const highs = candles.map(c => parseFloat(c.high));
-    const lows = candles.map(c => parseFloat(c.low));
-    const price = closes[closes.length-1];
-
-    const rsi = calcRSI(closes);
-    const stoch = calcStoch(highs, lows, closes);
-    const ema50 = calcEMA(closes, 50);
-    const ema200 = calcEMA(closes, 200);
-
-    let score = 0;
-    let details = {};
-
-    if (rsi < 30) { score += 1; details.rsi = {sig:'buy', val:rsi.toFixed(1)}; }
-    else if (rsi > 70) { score -= 1; details.rsi = {sig:'sell', val:rsi.toFixed(1)}; }
-    else details.rsi = {sig:'neutral', val:rsi.toFixed(1)};
-
-    if (stoch < 20) { score += 1; details.stoch = {sig:'buy', val:stoch.toFixed(1)}; }
-    else if (stoch > 80) { score -= 1; details.stoch = {sig:'sell', val:stoch.toFixed(1)}; }
-    else details.stoch = {sig:'neutral', val:stoch.toFixed(1)};
-
-    if (ema50 > ema200) { score += 1; details.ema = {sig:'buy', val:'صاعد'}; }
-    else if (ema50 < ema200) { score -= 1; details.ema = {sig:'sell', val:'هابط'}; }
-    else details.ema = {sig:'neutral', val:'عرضي'};
-
-    if (price > ema50) { score += 1; details.price = {sig:'buy', val:'أعلى'}; }
-    else { score -= 1; details.price = {sig:'sell', val:'أقل'}; }
-
-    return { score, details, price };
-}
-
-// ================= التحديث الرئيسي =================
+// ================= 4. محرك التحليل =================
 async function update() {
     try {
-        const priceRes = await fetch(`https://api.twelvedata.com/price?symbol=XAU/USD&apikey=${API_KEY}`);
-        const priceData = await priceRes.json();
-        if (priceData.status === 'error') throw new Error(priceData.message);
+        document.getElementById('debugMsg').textContent = 'جاري تحديث البيانات...';
         
-        const currentPrice = parseFloat(priceData.price);
-        if (!prevClosePrice) prevClosePrice = currentPrice;
+        // جلب الشموع للفريمات الثلاثة
+        const [m1, m5, m15] = await Promise.all([
+            fetchTVData('1'),
+            fetchTVData('5'),
+            fetchTVData('15')
+        ]);
 
+        // تحديث الشارت بالفريم 5 دقائق
+        const formattedM5 = m5.map(c => ({ time: c[0], open: c[1], high: c[2], low: c[3], close: c[4] }));
+        candleSeries.setData(formattedM5);
+        document.getElementById('chartLoader').style.display = 'none';
+
+        // دالة تحليل فريم معين
+        function analyze(candles) {
+            const closes = candles.map(c => c[4]);
+            const highs = candles.map(c => c[2]);
+            const lows = candles.map(c => c[3]);
+            const price = closes[closes.length-1];
+            
+            const rsi = calcRSI(closes);
+            const stoch = calcStoch(highs, lows, closes);
+            const ema50 = calcEMA(closes, 50);
+            const ema200 = calcEMA(closes, 200);
+
+            let score = 0;
+            let details = {};
+
+            if (rsi < 30) { score += 1; details.rsi = {sig:'buy', val:rsi.toFixed(1)}; }
+            else if (rsi > 70) { score -= 1; details.rsi = {sig:'sell', val:rsi.toFixed(1)}; }
+            else details.rsi = {sig:'neutral', val:rsi.toFixed(1)};
+
+            if (stoch < 20) { score += 1; details.stoch = {sig:'buy', val:stoch.toFixed(1)}; }
+            else if (stoch > 80) { score -= 1; details.stoch = {sig:'sell', val:stoch.toFixed(1)}; }
+            else details.stoch = {sig:'neutral', val:stoch.toFixed(1)};
+
+            if (ema50 > ema200) { score += 1; details.ema = {sig:'buy', val:'صاعد'}; }
+            else if (ema50 < ema200) { score -= 1; details.ema = {sig:'sell', val:'هابط'}; }
+            else details.ema = {sig:'neutral', val:'عرضي'};
+
+            if (price > ema50) { score += 1; details.price = {sig:'buy', val:'أعلى'}; }
+            else { score -= 1; details.price = {sig:'sell', val:'أقل'}; }
+
+            return { score, details, price };
+        }
+
+        const a1 = analyze(m1);
+        const a5 = analyze(m5);
+        const a15 = analyze(m15);
+
+        const totalScore = (a1.score + 5) + (a5.score + 5) + (a15.score + 5);
+        
+        // تحديث واجهة المستخدم
+        const currentPrice = a5.price;
+        if (!prevClosePrice) prevClosePrice = currentPrice;
         const change = currentPrice - prevClosePrice;
         const changePct = (change/prevClosePrice)*100;
 
@@ -266,23 +281,13 @@ async function update() {
         const chgEl = document.getElementById('change');
         chgEl.textContent = (change>=0?'+':'') + change.toFixed(2) + ' (' + (change>=0?'+':'') + changePct.toFixed(2) + '%)';
         chgEl.className = 'change ' + (change>=0?'up':'down');
-        document.getElementById('debugMsg').textContent = '';
 
-        const [m1, m5, m15] = await Promise.all([
-            fetchAndAnalyze('1min'),
-            fetchAndAnalyze('5min'),
-            fetchAndAnalyze('15min')
-        ]);
-
-        const totalScore = (m1.score + 5) + (m5.score + 5) + (m15.score + 5);
-        
-        document.getElementById('scoreM1').textContent = (m1.score + 5) + '/10';
-        document.getElementById('scoreM5').textContent = (m5.score + 5) + '/10';
-        document.getElementById('scoreM15').textContent = (m15.score + 5) + '/10';
-        
+        document.getElementById('scoreM1').textContent = (a1.score + 5) + '/10';
+        document.getElementById('scoreM5').textContent = (a5.score + 5) + '/10';
+        document.getElementById('scoreM15').textContent = (a15.score + 5) + '/10';
         document.getElementById('signalScore').textContent = `نقاط التحليل الإجمالية: ${totalScore} / 30`;
 
-        const det = m5.details;
+        const det = a5.details;
         document.getElementById('indicatorDetails').innerHTML = `
             <div class="ind-box"><span class="ind-name">RSI (14)</span><div><span class="ind-val">${det.rsi.val}</span> <span class="ind-signal ${det.rsi.sig==='buy'?'sig-buy':det.rsi.sig==='sell'?'sig-sell':'sig-neutral'}">${det.rsi.sig}</span></div></div>
             <div class="ind-box"><span class="ind-name">Stoch (14)</span><div><span class="ind-val">${det.stoch.val}</span> <span class="ind-signal ${det.stoch.sig==='buy'?'sig-buy':det.stoch.sig==='sell'?'sig-sell':'sig-neutral'}">${det.stoch.sig}</span></div></div>
@@ -290,9 +295,10 @@ async function update() {
             <div class="ind-box"><span class="ind-name">Price vs EMA</span><div><span class="ind-val">${det.price.val}</span> <span class="ind-signal ${det.price.sig==='buy'?'sig-buy':det.price.sig==='sell'?'sig-sell':'sig-neutral'}">${det.price.sig}</span></div></div>
         `;
 
+        // الإشارة النهائية
         let signal = 'wait';
-        if (totalScore >= 22) signal = 'buy';
-        else if (totalScore <= 8) signal = 'sell';
+        if (totalScore >= CONFIG.BUY_SCORE) signal = 'buy';
+        else if (totalScore <= CONFIG.SELL_SCORE) signal = 'sell';
 
         const box = document.getElementById('signalBox');
         const title = document.getElementById('signalTitle');
@@ -311,6 +317,7 @@ async function update() {
             title.style.color = 'var(--text-muted)';
         }
 
+        // التنبيهات
         const now = Date.now();
         if (signal !== 'wait') {
             const isNew = (signal !== lastSignalType) || (now - lastSignalTime > CONFIG.COOLDOWN_MIN*60*1000);
@@ -321,8 +328,11 @@ async function update() {
             }
         } else { currentSignal = 'wait'; }
 
+        document.getElementById('debugMsg').textContent = 'متصل مباشرة بـ TradingView ✅';
+
     } catch(e) {
-        document.getElementById('debugMsg').textContent = e.message;
+        document.getElementById('debugMsg').textContent = '⚠️ ' + e.message;
+        document.getElementById('debugMsg').style.color = 'var(--sell-color)';
     }
 }
 
