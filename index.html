@@ -39,7 +39,7 @@
   .log { max-height: 150px; overflow-y: auto; font-size: 11px; }
   .log-item { padding: 6px; border-bottom: 1px solid #30363d; }
   .session { font-size: 12px; text-align: center; padding: 6px; border-radius: 6px; background: #0d1117; margin-bottom: 12px; }
-  .debug { font-size: 10px; color: #f85149; text-align: center; margin-top: 5px; word-break: break-all; }
+  .debug { font-size: 10px; color: #f85149; text-align: center; margin-top: 5px; word-break: break-all; line-height: 1.4; }
 </style>
 </head>
 <body>
@@ -89,12 +89,13 @@
 </div>
 
 <script>
-// تم وضع المفتاح هنا
 const API_KEY = '2e5edf691e1445b1b71e3179fabe8ca9'; 
 
 const CONFIG = {
   ATR_MIN: 1.0, RSI_BUY: 40, RSI_SELL: 60, STOCH_BUY: 50, STOCH_SELL: 50,
-  COOLDOWN_MIN: 5, UPDATE_SEC: 15, SOUND_REPEAT_SEC: 30
+  COOLDOWN_MIN: 5, 
+  UPDATE_SEC: 30, // ⬅️ تم زيادة الوقت إلى 30 ثانية لتجنب حظر الـ API
+  SOUND_REPEAT_SEC: 30
 };
 
 let soundEnabled = false;
@@ -146,11 +147,11 @@ async function fetchData() {
   const priceData = await priceRes.json();
   
   if (priceData.status === 'error' || !priceData.price) {
-    throw new Error(priceData.message || 'فشل جلب السعر - تحقق من المفتاح');
+    throw new Error(priceData.message || 'فشل جلب السعر');
   }
   currentPrice = parseFloat(priceData.price);
 
-  const candlesUrl = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=5min&outputsize=100&apikey=${API_KEY}`;
+  const candlesUrl = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=5min&outputsize=250&apikey=${API_KEY}`;
   const candlesRes = await fetch(candlesUrl);
   const candlesData = await candlesRes.json();
 
@@ -299,9 +300,11 @@ async function update() {
       else { txt.textContent='⏳ انتظار'; str.textContent='الشروط لم تتحقق بعد'; }
     }
   } catch(e) {
-    document.getElementById('lastUpdate').textContent = '⚠️ خطأ في البيانات';
+    document.getElementById('lastUpdate').textContent = '⚠️ تنبيه: انتظار';
     document.getElementById('lastUpdate').style.color = '#f85149';
-    document.getElementById('debugMsg').textContent = e.message;
+    document.getElementById('debugMsg').textContent = e.message.includes("credits") 
+      ? "تجاوزت الحد المسموح للطلبات. سيتم التحديث تلقائياً بعد قليل." 
+      : e.message;
   }
 }
 
